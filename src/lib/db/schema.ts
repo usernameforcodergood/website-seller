@@ -3,7 +3,6 @@ import {
   boolean,
   doublePrecision,
   index,
-  jsonb,
   pgEnum,
   pgTable,
   text,
@@ -11,39 +10,8 @@ import {
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
-import type { SiteContent } from "@/lib/sites/content";
 
 export const leadSource = pgEnum("lead_source", ["osm", "google", "manual"]);
-
-/**
- * Pipeline stage. Mirrors the dashboard: found -> written -> sent -> replied,
- * plus the two outcomes once a conversation has happened.
- */
-export const leadStatus = pgEnum("lead_status", [
-  "found",
-  "written",
-  "sent",
-  "replied",
-  "won",
-  "lost",
-]);
-
-export const contactChannel = pgEnum("contact_channel", [
-  "email",
-  "phone",
-  "in_person",
-  "instagram",
-  "facebook",
-  "other",
-]);
-
-const timestamps = {
-  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-  updatedAt: timestamp("updated_at", { withTimezone: true })
-    .notNull()
-    .defaultNow()
-    .$onUpdate(() => new Date()),
-};
 
 export const leads = pgTable(
   "leads",
@@ -58,6 +26,7 @@ export const leads = pgTable(
     /** Raw type from the source, e.g. "cafe", "hairdresser". */
     kind: text("kind"),
     address: text("address"),
+    /** The area that was searched when this lead was found. */
     area: text("area"),
     phone: text("phone"),
     email: text("email"),
@@ -66,54 +35,26 @@ export const leads = pgTable(
     openingHours: text("opening_hours"),
     lat: doublePrecision("lat"),
     lng: doublePrecision("lng"),
-    status: leadStatus("status").notNull().default("found"),
-    sentAt: timestamp("sent_at", { withTimezone: true }),
-    sentVia: contactChannel("sent_via"),
-    repliedAt: timestamp("replied_at", { withTimezone: true }),
     notes: text("notes"),
-    ...timestamps,
+    /**
+     * Hidden from the list (it has a website after all, closed down, not relevant).
+     * Kept rather than deleted so the next search doesn't add it again.
+     */
+    dismissed: boolean("dismissed").notNull().default(false),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow()
+      .$onUpdate(() => new Date()),
   },
   (t) => [
     uniqueIndex("leads_source_external_id_uq")
       .on(t.source, t.externalId)
       .where(sql`${t.externalId} is not null`),
-    index("leads_status_idx").on(t.status),
+    index("leads_category_idx").on(t.category),
+    index("leads_created_at_idx").on(t.createdAt),
   ],
 );
 
-export const messages = pgTable(
-  "messages",
-  {
-    id: uuid("id").primaryKey().defaultRandom(),
-    leadId: uuid("lead_id")
-      .notNull()
-      .references(() => leads.id, { onDelete: "cascade" }),
-    subject: text("subject"),
-    body: text("body").notNull(),
-    /** Model id that drafted it, or null if written by hand. */
-    model: text("model"),
-    ...timestamps,
-  },
-  (t) => [index("messages_lead_id_idx").on(t.leadId)],
-);
-
-export const sites = pgTable("sites", {
-  id: uuid("id").primaryKey().defaultRandom(),
-  leadId: uuid("lead_id")
-    .notNull()
-    .unique()
-    .references(() => leads.id, { onDelete: "cascade" }),
-  /** Public path segment: /s/<slug>. Contains a random suffix so demos aren't guessable. */
-  slug: text("slug").notNull().unique(),
-  content: jsonb("content").$type<SiteContent>().notNull(),
-  /** Demos are hidden from search engines until the customer has paid. */
-  published: boolean("published").notNull().default(false),
-  ...timestamps,
-});
-
 export type Lead = typeof leads.$inferSelect;
 export type NewLead = typeof leads.$inferInsert;
-export type Message = typeof messages.$inferSelect;
-export type Site = typeof sites.$inferSelect;
-export type LeadStatus = (typeof leadStatus.enumValues)[number];
-export type ContactChannel = (typeof contactChannel.enumValues)[number];

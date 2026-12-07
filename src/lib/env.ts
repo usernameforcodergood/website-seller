@@ -12,16 +12,9 @@ const schema = z.object({
   SESSION_SECRET: z.string().min(32, "SESSION_SECRET must be at least 32 characters"),
   /** Output of `npm run hash-password`. */
   ADMIN_PASSWORD_HASH: z.string().regex(/^scrypt:/, "ADMIN_PASSWORD_HASH must come from npm run hash-password"),
-  ANTHROPIC_API_KEY: z.string().optional(),
-  ANTHROPIC_MODEL: z.string().default("claude-opus-5-5"),
   GOOGLE_PLACES_API_KEY: z.string().optional(),
   /** Identifies this app to OpenStreetMap's Nominatim/Overpass, as their usage policies require. */
   OSM_USER_AGENT: z.string().default("website-seller-lead-finder/0.1"),
-  /** Who the pitch is signed by and how the demo footer credits you. */
-  SELLER_NAME: z.string().default("Website Seller"),
-  SELLER_CONTACT: z.string().optional(),
-  /** Public base URL used in pitch messages, e.g. https://demo.example.gr */
-  PUBLIC_BASE_URL: z.string().url().default("http://localhost:3000"),
 });
 
 export type Env = z.infer<typeof schema>;

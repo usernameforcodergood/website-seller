@@ -6,7 +6,7 @@ export default function Home() {
       <div className="max-w-md text-center">
         <h1 className="text-3xl font-semibold tracking-tight">Website Seller</h1>
         <p className="mt-3 text-zinc-400">
-          Find local businesses with no website, build them a demo, and pitch it.
+          Find local businesses that don&apos;t have a website yet.
         </p>
         <Link
           href="/admin"

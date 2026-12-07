@@ -1,24 +1,45 @@
 "use client";
 
 import { useActionState, useState } from "react";
-import { draftMessage, saveMessage, type ActionState } from "@/app/admin/actions";
+import { draftMessage, saveMessage, sendEmail, type ActionState } from "@/app/admin/actions";
 
 type Props = {
   leadId: string;
   email: string | null;
   message: { id: string; subject: string | null; body: string; model: string | null } | null;
   aiEnabled: boolean;
+  sending: {
+    enabled: boolean;
+    sentLast24h: number;
+    dailyLimit: number;
+    alreadySent: boolean;
+    doNotContact: boolean;
+  };
 };
 
 const field = "mt-1 w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 outline-none focus:border-emerald-500";
 
-export function MessagePanel({ leadId, email, message, aiEnabled }: Props) {
+export function MessagePanel({ leadId, email, message, aiEnabled, sending }: Props) {
   const [draftState, draftAction, drafting] = useActionState<ActionState, FormData>(
     draftMessage.bind(null, leadId),
     {},
   );
   const [saveState, saveAction, saving] = useActionState<ActionState, FormData>(saveMessage.bind(null, leadId), {});
+  const [sendState, sendAction, isSending] = useActionState<ActionState, FormData>(sendEmail.bind(null, leadId), {});
+  const [confirming, setConfirming] = useState(false);
   const [copied, setCopied] = useState(false);
+
+  const sendBlockedReason = !sending.enabled
+    ? "Set SMTP_HOST, SMTP_USER, SMTP_PASS and MAIL_FROM to send from here"
+    : sending.doNotContact
+      ? "Marked do not contact"
+      : !email
+        ? "No email address for this lead"
+        : sending.alreadySent
+          ? "Already sent"
+          : sending.sentLast24h >= sending.dailyLimit
+            ? "Daily limit reached"
+            : null;
 
   async function copy() {
     if (!message) return;
@@ -83,10 +104,49 @@ export function MessagePanel({ leadId, email, message, aiEnabled }: Props) {
               Open in email app
             </a>
           )}
+          {email &&
+            (confirming && !sendBlockedReason ? (
+              <span className="flex items-center gap-2">
+                <button
+                  type="submit"
+                  formAction={sendAction}
+                  disabled={isSending}
+                  onClick={() => setTimeout(() => setConfirming(false), 0)}
+                  className="rounded-lg bg-amber-400 px-4 py-2 text-sm font-medium text-zinc-950 hover:bg-amber-300 disabled:opacity-60"
+                >
+                  {isSending ? "Sending…" : `Confirm: send to ${email}`}
+                </button>
+                <button type="button" onClick={() => setConfirming(false)} className="text-sm text-zinc-400 hover:text-zinc-200">
+                  Cancel
+                </button>
+              </span>
+            ) : (
+              <button
+                type="button"
+                disabled={Boolean(sendBlockedReason) || isSending}
+                title={sendBlockedReason ?? undefined}
+                onClick={() => setConfirming(true)}
+                className="rounded-lg bg-amber-500 px-4 py-2 text-sm font-medium text-zinc-950 hover:bg-amber-400 disabled:opacity-40"
+              >
+                {isSending ? "Sending…" : "Send email"}
+              </button>
+            ))}
           {saveState.ok && <span className="text-sm text-emerald-400">{saveState.ok}</span>}
           {saveState.error && <span className="text-sm text-red-400">{saveState.error}</span>}
         </div>
-        {message?.model && <p className="mt-3 text-xs text-zinc-500">Drafted by {message.model}. You send it yourself.</p>}
+        <p aria-live="polite" className="mt-3 text-sm">
+          {sendState.ok && <span className="text-emerald-400">{sendState.ok}</span>}
+          {sendState.error && <span className="text-red-400">{sendState.error}</span>}
+        </p>
+        <p className="mt-2 text-xs text-zinc-500">
+          {message?.model && <>Drafted by {message.model}. </>}
+          {sending.enabled && (
+            <>
+              Sent {sending.sentLast24h} of {sending.dailyLimit} emails in the last 24 hours.
+              {sendBlockedReason && email ? ` ${sendBlockedReason}.` : ""}
+            </>
+          )}
+        </p>
       </form>
     </section>
   );

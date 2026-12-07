@@ -14,7 +14,7 @@ export async function getPipelineCounts(): Promise<PipelineCounts> {
   const [row] = await db
     .select({
       found: count(),
-      written: sql<number>`count(*) filter (where ${leads.status} <> 'found')`.mapWith(Number),
+      written: sql<number>`count(*) filter (where exists (select 1 from "messages" m where m.lead_id = "leads"."id"))`.mapWith(Number),
       sent: count(leads.sentAt),
       replies: count(leads.repliedAt),
       won: sql<number>`count(*) filter (where ${leads.status} = 'won')`.mapWith(Number),

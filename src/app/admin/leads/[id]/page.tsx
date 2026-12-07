@@ -1,13 +1,15 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
-import { createDemoSite, deleteLead, saveNotes, setPublished, updateStatus } from "@/app/admin/actions";
+import { createDemoSite, deleteLead, saveNotes, setDoNotContact, setPublished, updateStatus } from "@/app/admin/actions";
 import { MessagePanel } from "@/components/admin/message-panel";
 import { SiteEditor } from "@/components/admin/site-editor";
 import { StatusBadge } from "@/components/admin/status-badge";
 import { requireAdmin } from "@/lib/auth/dal";
 import { getLeadDetail } from "@/lib/data";
 import { contactChannel } from "@/lib/db/schema";
+import { emailConfigured, recentSendsForLead, sentInLast24h } from "@/lib/email/send";
+import { env } from "@/lib/env";
 
 const button = "rounded-lg border border-zinc-700 px-3 py-1.5 text-sm hover:border-zinc-500";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -27,6 +29,11 @@ async function Lead({ params }: { params: PageProps<"/admin/leads/[id]">["params
   const detail = await getLeadDetail(id);
   if (!detail) notFound();
   const { lead, latestMessage, site } = detail;
+  const canEmail = emailConfigured();
+  const [sentLast24h, sends] = await Promise.all([
+    canEmail ? sentInLast24h() : Promise.resolve(0),
+    recentSendsForLead(lead.id),
+  ]);
 
   const mapsUrl =
     lead.lat != null && lead.lng != null
@@ -73,6 +80,11 @@ async function Lead({ params }: { params: PageProps<"/admin/leads/[id]">["params
             </select>
             <button type="submit" className={button}>Mark sent</button>
           </form>
+          <form action={setDoNotContact.bind(null, lead.id, !lead.doNotContact)}>
+            <button type="submit" className={`${button} ${lead.doNotContact ? "border-red-800 text-red-300" : ""}`}>
+              {lead.doNotContact ? "Do not contact ✓ (undo)" : "Do not contact"}
+            </button>
+          </form>
           {(["replied", "won", "lost", "reset"] as const).map((action) => (
             <form key={action} action={updateStatus.bind(null, lead.id)}>
               <input type="hidden" name="action" value={action} />
@@ -93,7 +105,33 @@ async function Lead({ params }: { params: PageProps<"/admin/leads/[id]">["params
         email={lead.email}
         message={latestMessage}
         aiEnabled={Boolean(process.env.ANTHROPIC_API_KEY)}
+        sending={{
+          enabled: canEmail,
+          sentLast24h,
+          dailyLimit: env().DAILY_SEND_LIMIT,
+          alreadySent: Boolean(lead.sentAt),
+          doNotContact: lead.doNotContact,
+        }}
       />
+
+      {sends.length > 0 && (
+        <section className="rounded-2xl border border-zinc-800 bg-zinc-900 p-6">
+          <h2 className="text-lg font-semibold">Email log</h2>
+          <ul className="mt-3 space-y-2 text-sm">
+            {sends.map((s) => (
+              <li key={s.id} className="flex flex-wrap gap-x-3 text-zinc-400">
+                <span>{s.createdAt.toLocaleString("el-GR")}</span>
+                <span className={s.status === "sent" ? "text-emerald-400" : s.status === "failed" ? "text-red-400" : "text-amber-300"}>
+                  {s.status}
+                </span>
+                <span>to {s.toAddress}</span>
+                <span className="text-zinc-500">“{s.subject}”</span>
+                {s.error && <span className="w-full text-red-400/80">{s.error}</span>}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       <section className="rounded-2xl border border-zinc-800 bg-zinc-900 p-6">
         <div className="flex flex-wrap items-center justify-between gap-3">

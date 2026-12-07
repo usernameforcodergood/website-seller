@@ -8,6 +8,13 @@
       "when": 1796596311833,
       "tag": "0000_cheerful_husk",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796657170679,
+      "tag": "0001_email_sending",
+      "breakpoints": true
     }
   ]
 }

@@ -71,6 +71,8 @@ export const leads = pgTable(
     sentVia: contactChannel("sent_via"),
     repliedAt: timestamp("replied_at", { withTimezone: true }),
     notes: text("notes"),
+    /** Set when the business asked not to be contacted. Blocks sending for good. */
+    doNotContact: boolean("do_not_contact").notNull().default(false),
     ...timestamps,
   },
   (t) => [
@@ -111,9 +113,30 @@ export const sites = pgTable("sites", {
   ...timestamps,
 });
 
+export const emailSendStatus = pgEnum("email_send_status", ["sending", "sent", "failed"]);
+
+/** One row per email the app tried to send. Also the source for the daily cap. */
+export const emailSends = pgTable(
+  "email_sends",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    leadId: uuid("lead_id").references(() => leads.id, { onDelete: "set null" }),
+    messageId: uuid("message_id").references(() => messages.id, { onDelete: "set null" }),
+    toAddress: text("to_address").notNull(),
+    subject: text("subject").notNull(),
+    status: emailSendStatus("status").notNull().default("sending"),
+    /** Message-ID returned by the SMTP server. */
+    providerMessageId: text("provider_message_id"),
+    error: text("error"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("email_sends_created_at_idx").on(t.createdAt), index("email_sends_lead_id_idx").on(t.leadId)],
+);
+
 export type Lead = typeof leads.$inferSelect;
 export type NewLead = typeof leads.$inferInsert;
 export type Message = typeof messages.$inferSelect;
 export type Site = typeof sites.$inferSelect;
 export type LeadStatus = (typeof leadStatus.enumValues)[number];
 export type ContactChannel = (typeof contactChannel.enumValues)[number];
+export type EmailSend = typeof emailSends.$inferSelect;

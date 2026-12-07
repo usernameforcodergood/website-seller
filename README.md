@@ -4,16 +4,25 @@ A private tool for selling simple websites to local businesses that don't have o
 
 1. **Find**: search an area for businesses in a category (cafés, salons, rooms to let…) that have no website listed, using OpenStreetMap (free) or Google Places (paid, optional).
 2. **Write**: for each lead, Claude drafts a short personal message and the copy for a demo website. You read and edit it.
-3. **Send**: you send it yourself (phone, in person, Instagram, or email one by one) and mark it sent.
+3. **Send**: press **Send email** on a lead (one lead per click, with a confirm step), or contact them another way and mark it sent.
 4. **Replies**: mark who answered, then won or lost.
 
 Each lead gets a demo site at `/s/<name>-<random>` built from one template. Demos show a "not published" banner and are hidden from search engines until you mark them published.
 
 The dashboard counts **Found → Written → Sent → Replies**.
 
-## Why the app doesn't send messages for you
+## Email sending
 
-Greek law 3471/2006 (Art. 11, which implements the EU ePrivacy Directive) generally requires prior consent for unsolicited marketing email, and the Hellenic DPA fines for it. Get advice before you bulk email anyone. This tool drafts messages; a human sends each one.
+Set the `SMTP_*` and `MAIL_FROM` variables to turn on one-click sending. The safeguards:
+
+- **One lead per click**, with a confirm step. There is no bulk send, queue or scheduler.
+- **Daily cap** (`DAILY_SEND_LIMIT`, default 20, rolling 24 hours). It protects your domain's reputation as much as anything.
+- **No double sends.** A lead is claimed atomically before sending. Sending again needs a deliberate Reset.
+- **Do not contact.** One button blocks a lead from ever being emailed again. Use it the moment someone says no.
+- A `List-Unsubscribe` header points at your reply address.
+- Every attempt is logged (`email_sends`) with the server's answer. A failed send puts the lead back so you can retry.
+
+Legal note: Greek law 3471/2006 (Art. 11, which implements the EU ePrivacy Directive) generally requires prior consent for unsolicited marketing email, and the Hellenic DPA fines for it. Personalised one-to-one messages to a business's published contact address are lower risk than bulk mail, but they aren't automatically exempt. Check before you scale this up.
 
 ## Stack
 
@@ -21,6 +30,7 @@ Greek law 3471/2006 (Art. 11, which implements the EU ePrivacy Directive) genera
 - PostgreSQL with Drizzle ORM. Locally, it uses an embedded [PGlite](https://pglite.dev) database in `./.data`, so you don't need to install Postgres.
 - Single-admin auth: scrypt password hash in an env var, plus an encrypted httpOnly session cookie (iron-session)
 - Claude API (`@anthropic-ai/sdk`) for drafts, with structured output
+- Nodemailer over SMTP for one-click sending
 - Vitest for unit tests
 
 ## Getting started

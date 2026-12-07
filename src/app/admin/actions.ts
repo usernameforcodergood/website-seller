@@ -1,7 +1,7 @@
 "use server";
 
 import { randomBytes } from "node:crypto";
-import { eq } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import { refresh, updateTag } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
@@ -12,6 +12,7 @@ import { getDb, schema } from "@/lib/db";
 import { contactChannel } from "@/lib/db/schema";
 import { env } from "@/lib/env";
 import { CATEGORY_KEYS } from "@/lib/leads/categories";
+import { sendLeadEmail } from "@/lib/email/send";
 import { findLeads } from "@/lib/leads/finder";
 import { defaultSiteContent, demoSlug, siteContentSchema } from "@/lib/sites/content";
 import type { CategoryKey } from "@/lib/leads/categories";
@@ -158,11 +159,52 @@ export async function saveMessage(leadId: string, _prev: ActionState, formData: 
   uuid.parse(leadId);
   const parsed = messageSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { error: "The message can't be empty." };
-  const db = await getDb();
-  await db.insert(messages).values({ leadId, subject: parsed.data.subject || null, body: parsed.data.body, model: null });
-  await db.update(leads).set({ status: "written" }).where(eq(leads.id, leadId));
+  await storeMessage(leadId, parsed.data.subject, parsed.data.body);
   refresh();
   return { ok: "Saved." };
+}
+
+/** Saves a new version of the message if it changed, and moves a fresh lead to "written". */
+async function storeMessage(leadId: string, subject: string, body: string) {
+  const db = await getDb();
+  const latest = await db.query.messages.findFirst({
+    where: eq(messages.leadId, leadId),
+    orderBy: desc(messages.createdAt),
+  });
+  if (!latest || latest.body !== body || (latest.subject ?? "") !== subject) {
+    await db.insert(messages).values({ leadId, subject: subject || null, body, model: null });
+  }
+  await db
+    .update(leads)
+    .set({ status: "written" })
+    .where(and(eq(leads.id, leadId), eq(leads.status, "found")));
+}
+
+/** One-click send of what's in the editor right now. Saves edits first so the log matches what went out. */
+export async function sendEmail(leadId: string, _prev: ActionState, formData: FormData): Promise<ActionState> {
+  await requireAdmin();
+  uuid.parse(leadId);
+  const parsed = messageSchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) return { error: "The message can't be empty." };
+  try {
+    await storeMessage(leadId, parsed.data.subject, parsed.data.body);
+    const result = await sendLeadEmail(leadId);
+    refresh();
+    return result.ok ? { ok: `Sent to ${result.to}.` } : { error: result.error };
+  } catch (err) {
+    return { error: errorMessage(err) };
+  }
+}
+
+export async function setDoNotContact(leadId: string, value: boolean): Promise<void> {
+  await requireAdmin();
+  uuid.parse(leadId);
+  const db = await getDb();
+  await db
+    .update(leads)
+    .set(value ? { doNotContact: true, status: "lost" } : { doNotContact: false })
+    .where(eq(leads.id, leadId));
+  refresh();
 }
 
 /* ----------------------------- Pipeline ----------------------------- */

@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { buildOverpassQuery, parseOsmElement } from "@/lib/leads/providers/osm";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { buildOverpassQuery, parseOsmElement, queryOverpass } from "@/lib/leads/providers/osm";
 import { parseGooglePlace } from "@/lib/leads/providers/google";
 import { selectLeads } from "@/lib/leads/finder";
 
@@ -67,5 +67,37 @@ describe("selectLeads", () => {
       { ...base, externalId: "node/4" },
     ];
     expect(selectLeads(found, 2).map((b) => b.externalId)).toEqual(["node/1", "node/3"]);
+  });
+});
+
+describe("queryOverpass", () => {
+  const urls = ["https://a.example/api/interpreter", "https://b.example/api/interpreter"];
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("falls back to the next server on a 5xx", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(new Response("bad gateway", { status: 502 }))
+      .mockResolvedValueOnce(Response.json({ elements: [{ type: "node", id: 1 }] }));
+    vi.stubGlobal("fetch", fetchMock);
+    const data = await queryOverpass("q", "ua", urls);
+    expect(data.elements).toHaveLength(1);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("skips a server that answers 200 with an HTML error page", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(new Response("<html>runtime error</html>", { headers: { "content-type": "text/html" } }))
+      .mockResolvedValueOnce(Response.json({ elements: [] }));
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(queryOverpass("q", "ua", urls)).resolves.toEqual({ elements: [] });
+  });
+
+  it("stops on a 400 and reports when every server fails", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("", { status: 400 })));
+    await expect(queryOverpass("q", "ua", urls)).rejects.toThrow("a.example) returned 400");
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("", { status: 504 })));
+    await expect(queryOverpass("q", "ua", urls)).rejects.toThrow("All Overpass servers failed");
   });
 });

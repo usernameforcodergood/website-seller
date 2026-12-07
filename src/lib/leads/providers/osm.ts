@@ -2,7 +2,12 @@ import { CATEGORIES, type CategoryKey } from "../categories";
 import type { FoundBusiness, SearchParams } from "./types";
 
 const NOMINATIM_URL = "https://nominatim.openstreetmap.org/search";
-const OVERPASS_URL = "https://overpass-api.de/api/interpreter";
+/** Public Overpass instances, tried in order: the main one is often overloaded or down. */
+export const OVERPASS_URLS = [
+  "https://overpass-api.de/api/interpreter",
+  "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
+  "https://overpass.private.coffee/api/interpreter",
+];
 
 type OsmElement = {
   type: "node" | "way" | "relation";
@@ -89,6 +94,47 @@ async function geocode(area: string, userAgent: string): Promise<{ lat: number; 
 }
 
 /**
+ * Runs an Overpass query, moving on to the next instance when one is unreachable,
+ * rate-limited (429) or failing (5xx). A 4xx other than 429 means the query is bad, so it stops.
+ */
+export async function queryOverpass(
+  query: string,
+  userAgent: string,
+  urls: string[] = OVERPASS_URLS,
+): Promise<{ elements?: OsmElement[] }> {
+  const failures: string[] = [];
+  for (const url of urls) {
+    const host = new URL(url).host;
+    let res: Response;
+    try {
+      res = await osmFetch(
+        url,
+        {
+          method: "POST",
+          headers: { "User-Agent": userAgent, "Content-Type": "application/x-www-form-urlencoded" },
+          body: new URLSearchParams({ data: query }),
+        },
+        host,
+      );
+    } catch {
+      failures.push(`${host} unreachable`);
+      continue;
+    }
+    // Overpass reports some server-side errors as an HTML page with status 200.
+    if (res.ok && res.headers.get("content-type")?.includes("json")) {
+      return (await res.json()) as { elements?: OsmElement[] };
+    }
+    if (res.ok) {
+      failures.push(`${host} sent an error page`);
+      continue;
+    }
+    if (res.status !== 429 && res.status < 500) throw new Error(`Overpass (${host}) returned ${res.status}`);
+    failures.push(`${host} returned ${res.status}`);
+  }
+  throw new Error(`All Overpass servers failed: ${failures.join(", ")}. Try again in a few minutes.`);
+}
+
+/**
  * Finds named businesses in a category around a place, using free OpenStreetMap data.
  * Coverage in Greece is uneven: a missing website tag doesn't prove the business has
  * no site, so the dashboard asks you to check before you pitch.
@@ -96,17 +142,7 @@ async function geocode(area: string, userAgent: string): Promise<{ lat: number; 
 export async function searchOsm(params: SearchParams, userAgent: string): Promise<FoundBusiness[]> {
   const center = await geocode(params.area, userAgent);
   const query = buildOverpassQuery(params.category, center, params.radiusMeters, params.limit);
-  const res = await osmFetch(
-    OVERPASS_URL,
-    {
-      method: "POST",
-      headers: { "User-Agent": userAgent, "Content-Type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({ data: query }),
-    },
-    "the Overpass API",
-  );
-  if (!res.ok) throw new Error(`Overpass returned ${res.status}`);
-  const data = (await res.json()) as { elements?: OsmElement[] };
+  const data = await queryOverpass(query, userAgent);
   return (data.elements ?? [])
     .map((el) => parseOsmElement(el, params.category))
     .filter((b): b is FoundBusiness => b !== null);

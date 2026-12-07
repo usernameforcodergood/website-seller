@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useActionState } from "react";
 import { runFinder, type ActionState } from "@/app/admin/actions";
 import { CATEGORIES, CATEGORY_KEYS } from "@/lib/leads/categories";
@@ -52,7 +53,14 @@ export function FinderForm({ googleEnabled }: { googleEnabled: boolean }) {
         {pending ? "Searching…" : "▶ Start"}
       </button>
       <p aria-live="polite" className="mt-3 text-sm">
-        {state.ok && <span className="text-emerald-400">{state.ok}</span>}
+        {state.ok && (
+          <span className="text-emerald-400">
+            {state.ok}{" "}
+            <Link href="/admin/leads" className="underline">
+              See the list
+            </Link>
+          </span>
+        )}
         {state.error && <span className="text-red-400">{state.error}</span>}
       </p>
       <p className="mt-2 text-xs text-zinc-500">

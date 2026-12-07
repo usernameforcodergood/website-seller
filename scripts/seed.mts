@@ -18,7 +18,7 @@ const db = drizzle(client);
 await db
   .insert(leads)
   .values([
-    { source: "manual", name: "Καφενείο Δείγμα", category: "food", kind: "cafe", area: "Sample area", phone: "+30 2310 000001", openingHours: "Mo-Su 08:00-23:00" },
+    { source: "manual", name: "Καφενείο Δείγμα", category: "food", kind: "cafe", area: "Sample area", address: "Οδός Δείγματος 1", phone: "+30 2310 000001", openingHours: "Mo-Su 08:00-23:00" },
     { source: "manual", name: "Κομμωτήριο Δείγμα", category: "beauty", kind: "hairdresser", area: "Sample area", phone: "+30 2310 000002" },
     { source: "manual", name: "Δωμάτια Δείγμα", category: "lodging", kind: "guest_house", area: "Sample area", email: "sample@example.com" },
   ]);

@@ -9,7 +9,7 @@ const inter = Inter({
 
 export const metadata: Metadata = {
   title: { default: "Website Seller", template: "%s · Website Seller" },
-  description: "Find local businesses without a website and send them a demo.",
+  description: "Find local businesses that don't have a website yet.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
